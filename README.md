@@ -11,6 +11,8 @@ Every tool call passes through one policy gateway, risky calls wait for a human 
 decision leaves a redacted audit record. A 30-case reliability eval suite checks the database after
 each call, not only the response.
 
+**Live Interactive Sandbox:** [guarded-mcp-server.streamlit.app](https://guarded-mcp-server.streamlit.app/) (free public sandbox, synthetic data, `$0.00` deterministic mode)
+
 ## Product Demo
 
 [![Watch the product demo: Guarded MCP Server](docs/demo_preview.png)](https://github.com/elenaescribano-pixel/guarded-mcp-server/releases/download/demo-v1/guarded_mcp_server_demo.mp4)
