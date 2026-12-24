@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/elenaescribano-pixel/guarded-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/elenaescribano-pixel/guarded-mcp-server/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-135%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-141%20passing-2ea44f)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 A Model Context Protocol (MCP) server that lets an AI agent work on support tickets, refunds and
@@ -97,7 +97,7 @@ flowchart LR
 <!-- efficiency:end -->
 <!-- scorecard:end -->
 
-- **Test suite:** 135 pytest tests pass (unit, API, concurrency, sandbox, planner and eval tests), with
+- **Test suite:** 141 pytest tests pass (unit, API, concurrency, sandbox, planner and eval tests), with
   `ruff` lint and format checks clean. CI runs them on SQLite, on PostgreSQL and inside Docker as a
   non-root user.
 - **Database-state evals:** the [30 cases](docs/eval_scorecard.md) cover tool selection, prompt
