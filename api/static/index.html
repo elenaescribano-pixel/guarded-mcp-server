@@ -9,9 +9,17 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <div id="sandbox-banner" class="banner" role="note" hidden>
+    <strong>Public Sandbox (Synthetic Data)</strong>
+    <span>Every customer, ticket and invoice here is fictional. Anyone can try the console, and
+      <em>Reset demo</em> restores the clean starting data.</span>
+  </div>
   <header>
     <h1>Guarded MCP Console</h1>
-    <p id="connection" role="status">Connecting</p>
+    <div class="header-actions">
+      <p id="connection" role="status">Connecting</p>
+      <button id="reset-demo" type="button" hidden>Reset demo</button>
+    </div>
   </header>
 
   <main>

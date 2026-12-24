@@ -9,14 +9,17 @@ from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlmodel import Session, col, select
+from sqlalchemy import Engine
+from sqlmodel import Session, SQLModel, col, select
 
 from agent.loop import AgentLoop, AgentRun
+from agent.planner import PlannerConfigError, build_planner
 from guardrails import approvals, audit
 from guardrails.audit import Caller
 from guardrails.gateway import Gateway, GatewayResult
 from guardrails.policy import TOOL_TIERS
 from guardrails.redaction import redact
+from mcp_server.database import init_db
 from mcp_server.models import Approval, AuditEvent
 from mcp_server.tools import TOOLS
 from settings import Settings
@@ -27,7 +30,7 @@ router = APIRouter(prefix="/api")
 
 
 def get_session(request: Request) -> Iterator[Session]:
-    with Session(request.app.state.engine) as session:
+    with request.app.state.db_lock, Session(request.app.state.engine) as session:
         yield session
 
 
@@ -83,7 +86,32 @@ def list_tools() -> list[dict[str, str]]:
 
 @router.post("/agent/run")
 def run_agent(body: TaskIn, session: SessionDep, settings: SettingsDep) -> AgentRun:
-    return AgentLoop(Gateway(session, settings)).run(body.task)
+    try:
+        planner = build_planner(settings)
+    except PlannerConfigError as error:
+        raise HTTPException(503, str(error)) from error
+    return AgentLoop(Gateway(session, settings), planner).run(body.task)
+
+
+@router.get("/config")
+def console_config(settings: SettingsDep) -> dict[str, Any]:
+    """What the web console needs to know about this deployment."""
+    return {
+        "public_demo_mode": settings.public_demo_mode,
+        "demo_reset_enabled": settings.reset_enabled,
+        "planner_mode": settings.planner_mode,
+    }
+
+
+@router.post("/demo/reset")
+def reset_demo(request: Request, settings: SettingsDep) -> dict[str, str]:
+    """Restore the clean synthetic seed data. Only available when demo reset is enabled."""
+    if not settings.reset_enabled:
+        raise HTTPException(404, "Demo reset is disabled on this deployment")
+    engine = request.app.state.engine
+    with request.app.state.db_lock:
+        reset_database(engine, settings)
+    return {"status": "reset", "message": "Demo data restored to the synthetic seed"}
 
 
 @router.get("/audit")
@@ -152,6 +180,14 @@ def eval_results() -> dict[str, Any]:
     if not EVAL_RESULTS.is_file():
         raise HTTPException(404, "No eval results yet. Run: uv run pytest evals")
     return json.loads(EVAL_RESULTS.read_text(encoding="utf-8"))
+
+
+def reset_database(engine: Engine, settings: Settings) -> None:
+    SQLModel.metadata.drop_all(engine)
+    init_db(engine)
+    if settings.export_dir.is_dir():
+        for path in settings.export_dir.glob("*.csv"):
+            path.unlink()
 
 
 def _audit_decision(session: Session, approval_id: int, reviewer: str, decision: str) -> None:

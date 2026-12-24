@@ -1,0 +1,21 @@
+# Render Blueprint for the free public sandbox.
+# In Render: New > Blueprint, pick this repository, and deploy. No API key is needed.
+services:
+  - type: web
+    name: guarded-mcp-server
+    runtime: python
+    plan: free
+    buildCommand: pip install uv && uv sync --locked --no-dev
+    startCommand: uv run --no-dev guarded-mcp
+    healthCheckPath: /healthz
+    envVars:
+      - key: PUBLIC_DEMO_MODE
+        value: "true"
+      - key: GUARDED_HOST
+        value: "0.0.0.0"
+      - key: GUARDED_DATABASE_URL
+        value: "sqlite:////tmp/guarded/guarded.db"
+      - key: GUARDED_EXPORT_DIR
+        value: "/tmp/guarded/exports"
+      - key: PYTHON_VERSION
+        value: "3.12"
