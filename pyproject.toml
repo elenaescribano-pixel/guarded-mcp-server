@@ -1,0 +1,49 @@
+[project]
+name = "guarded-mcp-server"
+version = "1.0.0"
+description = "Guarded MCP server and reliability eval suite for support and ops workflows"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "mcp",
+    "pydantic-settings",
+    "sqlmodel",
+    "uvicorn",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]"]
+
+[project.scripts]
+guarded-mcp = "api.main:run"
+
+[dependency-groups]
+dev = ["httpx", "pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+dev-mode-dirs = ["."]
+
+[tool.hatch.build.targets.wheel]
+only-include = ["settings.py", "mcp_server", "guardrails", "agent", "api", "evals"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "evals"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]
+"evals/*" = ["S101", "S105", "S106"]
