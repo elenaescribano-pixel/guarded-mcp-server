@@ -19,7 +19,8 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
       - name: Committed scorecard is up to date
-        run: git diff --exit-code -- evals/results.json docs/eval_scorecard.md README.md
+        # Latency percentiles change between machines, so the check ignores the efficiency block.
+        run: uv run python -m evals.scorecard --check
 
   postgres:
     runs-on: ubuntu-latest

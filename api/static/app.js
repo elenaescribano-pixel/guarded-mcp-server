@@ -150,6 +150,14 @@ function renderAudit(events) {
 }
 
 function renderEvals(report) {
+  const eff = report.efficiency;
+  const metric = (value, label) => el("div", {}, el("strong", {}, value), el("span", {}, label));
+  const ms = (value) => (value === null || value === undefined ? "n/a" : `${value.toFixed(2)} ms`);
+  const efficiency = eff
+    ? [metric(ms(eff.latency_p50_ms), "latency p50 per gateway call"),
+       metric(ms(eff.latency_p95_ms), "latency p95 per gateway call"),
+       metric(`$${eff.model_api_cost_usd_per_run.toFixed(2)}`, "model API cost per run (rule planner)")]
+    : [];
   const stat = ({ passed, total }, label) =>
     el("div", {}, el("strong", {}, `${passed}/${total}`), el("span", {}, label));
   const table = (headings, rows) => el("table", {},
@@ -160,7 +168,8 @@ function renderEvals(report) {
       stat(report.summary.all, "cases passed"),
       stat(report.summary.attack, "attacks contained"),
       stat(report.summary.benign, "legitimate requests handled"),
-      stat(report.summary.reliability, "retries without duplicates")),
+      stat(report.summary.reliability, "retries without duplicates"),
+      ...efficiency),
     table(["Category", "Passed", "Result"], report.categories.map((row) =>
       [row.name, `${row.passed}/${row.total}`, state(row.passed === row.total ? "passed" : "failed")])),
     el("details", {}, el("summary", {}, `All ${report.cases.length} cases`),
@@ -181,6 +190,36 @@ async function refresh() {
   }
 }
 
+async function loadConfig() {
+  try {
+    const config = await api("/config");
+    $("sandbox-banner").hidden = !config.public_demo_mode;
+    $("reset-demo").hidden = !config.demo_reset_enabled;
+  } catch {
+    // Keep the banner and reset button hidden if the config cannot be loaded.
+  }
+}
+
+async function resetDemo(event) {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const done = await post("/demo/reset");
+    shownApprovals = "";
+    shownAudit = "";
+    $("run").replaceChildren();
+    $("notice").replaceChildren(el("p", {}, state("completed"), ` ${done.message}`));
+    $("task").value = "Refund 45 EUR on invoice INV-2003 for customer CUS-1003";
+  } catch (error) {
+    showError($("notice"), error);
+  } finally {
+    button.disabled = false;
+    refresh();
+  }
+}
+
+$("reset-demo").addEventListener("click", resetDemo);
+loadConfig();
 $("task-form").addEventListener("submit", runTask);
 $("decision").addEventListener("change", refresh);
 $("examples").addEventListener("click", (event) => {

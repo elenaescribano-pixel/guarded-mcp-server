@@ -1,4 +1,13 @@
 {
+  "efficiency": {
+    "planner": "rule",
+    "timed_tool_calls": 46,
+    "latency_p50_ms": 2.69,
+    "latency_p95_ms": 5.83,
+    "latency_max_ms": 7.02,
+    "model_api_cost_usd_per_run": 0.0,
+    "model_api_cost_eur_per_run": 0.0
+  },
   "summary": {
     "all": {
       "passed": 30,

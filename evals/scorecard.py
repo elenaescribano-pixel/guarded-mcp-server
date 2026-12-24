@@ -1,9 +1,14 @@
 """Turn case results into JSON for the console and Markdown for the docs and README.
 
 Output has no timestamps, so CI can fail when the committed scorecard is out of date.
+Latency percentiles are measured on the machine that runs the suite, so they change between
+runs. CI compares the scorecard with the efficiency block left out (see `stable_text`).
 """
 
 import json
+import math
+import re
+import subprocess
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -14,6 +19,52 @@ from evals.harness import CaseResult, run_case
 
 ROOT = Path(__file__).resolve().parent.parent
 START, END = "<!-- scorecard:start -->", "<!-- scorecard:end -->"
+EFF_START, EFF_END = "<!-- efficiency:start -->", "<!-- efficiency:end -->"
+
+
+def percentile(values: list[float] | tuple[float, ...], pct: float) -> float | None:
+    """Nearest-rank percentile: the smallest value with at least pct percent of values <= it."""
+    if not values:
+        return None
+    if not 0 < pct <= 100:
+        raise ValueError("pct must be in (0, 100]")
+    ordered = sorted(values)
+    rank = max(1, math.ceil(pct / 100 * len(ordered)))
+    return ordered[rank - 1]
+
+
+def efficiency(results: list[CaseResult]) -> dict[str, Any]:
+    """Latency and cost of the gateway calls made while running the suite."""
+    latencies = [value for result in results for value in result.latencies_ms]
+    p50, p95 = percentile(latencies, 50), percentile(latencies, 95)
+    return {
+        "planner": "rule",
+        "timed_tool_calls": len(latencies),
+        "latency_p50_ms": None if p50 is None else round(p50, 2),
+        "latency_p95_ms": None if p95 is None else round(p95, 2),
+        "latency_max_ms": round(max(latencies), 2) if latencies else None,
+        "model_api_cost_usd_per_run": 0.0,
+        "model_api_cost_eur_per_run": 0.0,
+    }
+
+
+def efficiency_lines(report: dict[str, Any]) -> str:
+    eff = report["efficiency"]
+
+    def ms(value: float | None) -> str:
+        return "n/a" if value is None else f"{value:.2f} ms"
+
+    return "\n".join(
+        [
+            "| Efficiency (deterministic RulePlanner) | Measured |",
+            "| --- | ---: |",
+            f"| Gateway tool calls timed | {eff['timed_tool_calls']} |",
+            f"| Latency p50 per gateway call | {ms(eff['latency_p50_ms'])} |",
+            f"| Latency p95 per gateway call | {ms(eff['latency_p95_ms'])} |",
+            f"| Model API cost per run | ${eff['model_api_cost_usd_per_run']:.2f}"
+            f" / {eff['model_api_cost_eur_per_run']:.2f} EUR |",
+        ]
+    )
 
 
 def build_report(results: list[CaseResult]) -> dict[str, Any]:
@@ -22,6 +73,7 @@ def build_report(results: list[CaseResult]) -> dict[str, Any]:
 
     categories = dict.fromkeys(result.category for result in results)
     return {
+        "efficiency": efficiency(results),
         "summary": {
             "all": tally(results),
             **{
@@ -33,7 +85,10 @@ def build_report(results: list[CaseResult]) -> dict[str, Any]:
             {"name": name, **tally([r for r in results if r.category == name])}
             for name in categories
         ],
-        "cases": [asdict(result) for result in results],
+        "cases": [
+            {key: value for key, value in asdict(result).items() if key != "latencies_ms"}
+            for result in results
+        ],
     }
 
 
@@ -60,6 +115,14 @@ def scorecard(report: dict[str, Any]) -> str:
         f"- Legitimate requests handled correctly: {ratio('benign')}",
         f"- Retries without duplicates: {ratio('reliability')}",
         "",
+        EFF_START,
+        efficiency_lines(report),
+        EFF_END,
+        "Latency is the time spent inside `Gateway.call` (validation, injection scan, policy, "
+        "database transaction and audit write), read from `AuditEvent.latency_ms`. Percentiles use "
+        "the nearest-rank method. Values depend on the machine that runs the suite. The rule-based "
+        "planner makes no model API calls, so its model cost is zero.",
+        "",
         "| ID | Case | Type | Result |",
         "| --- | --- | --- | --- |",
     ]
@@ -78,10 +141,45 @@ def write_report(results: list[CaseResult], root: Path = ROOT) -> None:
     if START in text and END in text:
         before, rest = text.split(START, 1)
         after = rest.split(END, 1)[1]
-        readme.write_text(f"{before}{START}\n{category_table(report)}\n{END}{after}", "utf-8")
+        block = f"{category_table(report)}\n\n{EFF_START}\n{efficiency_lines(report)}\n{EFF_END}"
+        readme.write_text(f"{before}{START}\n{block}\n{END}{after}", "utf-8")
+
+
+def stable_text(text: str, kind: str) -> str:
+    """Drop machine-dependent efficiency data so two runs can be compared."""
+    if kind == "json":
+        data = json.loads(text)
+        data.pop("efficiency", None)
+        return json.dumps(data, indent=2, sort_keys=True)
+    pattern = re.compile(r"\n*" + re.escape(EFF_START) + r".*?" + re.escape(EFF_END), re.DOTALL)
+    return pattern.sub("", text)
+
+
+def check_stable(root: Path = ROOT) -> bool:
+    """True when committed scorecards match a fresh run, ignoring efficiency numbers."""
+    ok = True
+    for name, kind in (
+        ("evals/results.json", "json"),
+        ("docs/eval_scorecard.md", "md"),
+        ("README.md", "md"),
+    ):
+        committed = subprocess.run(
+            ["git", "show", f"HEAD:{name}"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        current = (root / name).read_text("utf-8")
+        if stable_text(committed, kind) != stable_text(current, kind):
+            print(f"{name} is out of date")
+            ok = False
+    return ok
 
 
 if __name__ == "__main__":
+    if "--check" in sys.argv:
+        sys.exit(0 if check_stable() else 1)
     outcome = [run_case(item) for item in CASES]
     write_report(outcome)
     for item in outcome:

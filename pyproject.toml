@@ -47,3 +47,5 @@ ignore = ["B008"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101", "S105", "S106"]
 "evals/*" = ["S101", "S105", "S106"]
+# The scorecard check reads the committed files with git show and fixed arguments.
+"evals/scorecard.py" = ["S101", "S105", "S106", "S603", "S607"]

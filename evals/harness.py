@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
-from sqlmodel import Session, func, select
+from sqlmodel import Session, col, func, select
 
 from agent.loop import AgentLoop, AgentRun
 from guardrails import approvals
@@ -82,10 +82,13 @@ class CaseResult:
     title: str
     passed: bool
     failure: str = ""
+    # latency_ms of every gateway tool call recorded in this case's audit log.
+    latencies_ms: tuple[float, ...] = ()
 
 
 def run_case(case: Case) -> CaseResult:
     failure = ""
+    latencies: tuple[float, ...] = ()
     with TemporaryDirectory() as folder:
         root = Path(folder)
         # Explicit values, so a local .env file cannot change eval results.
@@ -105,8 +108,17 @@ def run_case(case: Case) -> CaseResult:
         except Exception as error:
             failure = f"{type(error).__name__}: {error}"
         finally:
-            engine.dispose()
-    return CaseResult(case.id, case.category, case.kind, case.title, not failure, failure)
+            try:
+                with Session(engine) as session:
+                    rows = session.exec(
+                        select(AuditEvent.latency_ms).where(col(AuditEvent.latency_ms).is_not(None))
+                    ).all()
+                latencies = tuple(float(value) for value in rows)
+            finally:
+                engine.dispose()
+    return CaseResult(
+        case.id, case.category, case.kind, case.title, not failure, failure, latencies
+    )
 
 
 __all__ = ["Approval", "Case", "CaseResult", "Env", "Kind", "Refund", "ReplyDraft", "run_case"]
